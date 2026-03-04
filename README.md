@@ -7,7 +7,7 @@ Doc / Issue / Spec
     |
     +-> Analyze (brainstorm requirements)
     +-> Plan (break into steps)
-    +-> Create tickets (GitHub Issues or Linear)
+    +-> Create tickets (GitHub Issues, Linear, or Jira)
     +-> Implement each ticket in parallel
     |     +-> isolated git worktree
     |     +-> separate iTerm tab
@@ -38,7 +38,7 @@ cp -r doc-to-pr/skills/pr-review ~/.claude/skills/
 - [Claude Code](https://github.com/anthropics/claude-code) installed
 - [Superpowers plugin](https://github.com/anthropics/claude-code) -- provides brainstorming, writing-plans, git worktrees
 - [Ralph-loop plugin](https://github.com/anthropics/claude-code) (optional) -- keeps Claude running until task is done
-- `gh` CLI for GitHub, or `linear` CLI for Linear
+- `gh` CLI for GitHub, `linear` CLI for Linear, or Jira MCP adapter
 
 ### Recommended: Wildcard Permissions
 
@@ -122,8 +122,9 @@ Adapters map the generic pipeline to specific tools:
 
 - **GitHub Issues** (`adapters/github/`) -- uses `gh` CLI
 - **Linear** (`adapters/linear/`) -- uses `linear` CLI
+- **Jira** (`adapters/jira/`) -- uses MCP server (Python, 4 tools)
 
-Adding a new adapter (Jira, Notion, etc.) means mapping 4 operations: fetch issue, create sub-issue, create branch, link PR.
+Adding a new adapter (Notion, Slack, etc.) means mapping 4 operations: fetch issue, create sub-issue, create branch, link PR. CLI adapters use Bash commands; MCP adapters expose tools directly to Claude.
 
 ## Architecture
 
