@@ -5,7 +5,9 @@ description: Use when given a doc, issue, or problem to analyze and implement au
 
 # Autonomous Dev
 
-Takes input (doc, issue, spec) -> analyzes -> plans -> creates tickets -> spawns parallel sub-agents in separate iTerm tabs -> each sub-agent implements one ticket autonomously -> delivers PRs.
+Takes input (doc, issue, spec) -> analyzes -> plans -> creates Linear tickets -> dispatches subagents -> delivers PRs.
+
+Chains superpowers skills together with Linear CLI integration.
 
 ## When to Use
 
@@ -28,18 +30,14 @@ INPUT (doc, issue, or description)
   |
   +- 4. REVIEW ------ ONLY permission gate
   |                    Show proposed tickets to user for approval
-  |                    User confirms -> create all tickets at once
+  |                    User confirms -> create Linear tickets
   |
-  +- 5. DISPATCH ---- parallel sub-agents (one per ticket)
-  |     |
-  |     +- For EACH ticket, open a new iTerm tab:
-  |     |    +- git worktree (isolated workspace)
-  |     |    +- claude session with ralph-loop
-  |     |    +- autonomous until done -> PR with "Closes ENG-XXX"
-  |     |
-  |     +- All tabs run in PARALLEL
+  +- 5. EXECUTE ----- superpowers:subagent-driven-development
+  |                    OR superpowers:executing-plans (for sequential work)
+  |                    Each task in a git worktree via superpowers:using-git-worktrees
   |
-  +- 6. DONE -------- report PR links
+  +- 6. FINISH ------ superpowers:finishing-a-development-branch
+  |                    PR with "Closes ENG-XXX"
 ```
 
 **ONE permission gate: Step 4 (ticket review). Everything else runs without asking.**
@@ -94,103 +92,62 @@ linear issue create --title "Step 2: ..." --description "..." --parent ENG-XXX -
 linear issue create --title "Step 3: ..." --description "..." --parent ENG-XXX --no-pager
 ```
 
-**If tickets already exist** (like ENG-329, ENG-331): update their descriptions instead of creating duplicates.
+**If tickets already exist**: update their descriptions instead of creating duplicates.
 
-### Step 5: DISPATCH -- Parallel Sub-Agents in iTerm Tabs
+### Step 5: EXECUTE -- Dispatch Subagents
 
-This is the core automation. For EACH ticket:
+**Choose based on task nature:**
 
-#### 5a. Create branch and worktree
-```bash
-linear issue start ENG-XXX
-# Creates branch, e.g. "jeremy/eng-xxx-step-title"
+| Situation | Use |
+|-----------|-----|
+| Tasks are independent, can run in parallel | `superpowers:subagent-driven-development` |
+| Tasks are sequential or tightly coupled | `superpowers:executing-plans` |
+| Single task, simple work | Single-Ticket Mode (see below) |
 
-git worktree add .claude/worktrees/eng-xxx <branch-name>
-```
+For multi-ticket work, use `superpowers:using-git-worktrees` to isolate each task.
 
-#### 5b. Open new iTerm tab with Claude sub-agent
+Subagents follow the full superpowers quality loop:
+- Implementation with TDD (`superpowers:test-driven-development`)
+- Spec compliance review
+- Code quality review
+- Fix loops until both reviewers approve
 
-For each ticket, open a new iTerm tab running Claude Code in that worktree:
+### Step 6: FINISH
 
-```bash
-osascript -e '
-tell application "iTerm2"
-    tell current window
-        set newTab to (create tab with default profile)
-        tell current session of newTab
-            write text "cd /path/to/repo/.claude/worktrees/eng-xxx && claude --print \"$(cat <<'\''PROMPT'\''
-## Task: [TICKET TITLE]
-
-### Context
-[Ticket description and acceptance criteria from the plan]
-
-### Parent Issue
-[One-line summary of the overall problem]
-
-### Standards
-- TDD: Write tests FIRST, then implement
-- Run pdm run pytest after each change
-- Run pdm run pre-commit run --all-files before claiming done
-- Run pdm run mypy src/ for type checking
-- Follow project CLAUDE.md standards
-
-### When Done
-- All acceptance criteria met
-- All tests passing, pre-commit passing, mypy passing
-- Code committed
-- Create PR with gh pr create --title \"...\" --body \"Closes ENG-XXX\"
-PROMPT
-)\""
-        end tell
-    end tell
-end tell
-'
-```
-
-#### 5c. All tabs run in parallel
-
-Each sub-agent:
-- Works in its own worktree (isolated)
-- Has its own branch (linked to Linear)
-- Runs autonomously (ralph-loop or --print mode)
-- Creates its own PR when done
-
-The orchestrator (main session) just monitors.
-
-### Step 6: DONE
-
-Report back:
-- Which tickets got PRs (check with `gh pr list`)
-- Links to each PR
-- Any tickets that failed
+Use `superpowers:finishing-a-development-branch` to:
+- Verify all tests pass
+- Create PR with `Closes ENG-XXX` in body
+- Report PR links
 
 ## Single-Ticket Mode
 
 When the work fits in one PR, skip Steps 3-5 and go directly:
 
 ```
-READ -> ANALYZE -> WORKTREE -> RALPH-LOOP -> PR
+READ -> ANALYZE -> WORKTREE -> EXECUTE -> PR
 ```
 
-No sub-agents, no parallel tabs. Just one worktree, one loop, one PR.
+No sub-agents, no parallel dispatch. Just one worktree, one implementation loop, one PR.
 
 ## Linear CLI Reference
 
 | Task | Command |
 |------|---------|
-| List my issues | `linear issue list --no-pager` |
+| List my issues | `linear issue list --sort priority --no-pager` |
 | View issue | `linear issue view ENG-123 --json --no-pager` |
 | Start issue (creates branch) | `linear issue start ENG-123` |
 | Create sub-ticket | `linear issue create --title "..." --parent ENG-123 --no-pager` |
-| Create PR from issue | `linear issue pr` |
+| Update issue state | `linear issue update ENG-123 --state "Done"` |
 
-**Always use `--no-pager`.**
+**Always use `--no-pager` on list/view/create commands.**
+
+Note: `--no-pager` is NOT supported on `update`. Use `--state` not `--status` for state changes.
 
 ## Common Mistakes
 
 - Summarizing the doc before feeding it to brainstorming (feed FULL content)
 - Asking for permission at any step other than ticket review (Step 4)
-- Running tickets sequentially instead of parallel sub-agents
 - Creating worktree with `-b` when branch already exists from `linear issue start`
 - Forgetting `Closes ENG-XXX` in PR description
 - Not including parent issue context in sub-agent prompts
+- Using `--status` instead of `--state` on `linear issue update`
