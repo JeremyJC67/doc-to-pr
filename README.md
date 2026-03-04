@@ -8,15 +8,15 @@ Doc / Issue / Spec
     +-> Analyze (brainstorm requirements)
     +-> Plan (break into steps)
     +-> Create tickets (GitHub Issues, Linear, or Jira)
-    +-> Implement each ticket in parallel
+    +-> Implement each ticket
+    |     +-> subagent per task (same session, monitorable)
     |     +-> isolated git worktree
-    |     +-> separate iTerm tab
-    |     +-> autonomous until done
+    |     +-> two-stage review (spec + quality)
     +-> PR for each ticket
     +-> Code review
 ```
 
-One input. Zero interruptions. Multiple PRs.
+One input. One permission gate. Multiple PRs.
 
 ## Install
 
@@ -36,28 +36,37 @@ cp -r doc-to-pr/skills/pr-review ~/.claude/skills/
 ### Prerequisites
 
 - [Claude Code](https://github.com/anthropics/claude-code) installed
-- [Superpowers plugin](https://github.com/anthropics/claude-code) -- provides brainstorming, writing-plans, git worktrees
+- [Superpowers plugin](https://github.com/anthropics/claude-code) -- provides brainstorming, writing-plans, subagent-driven-development, git worktrees
 - [Ralph-loop plugin](https://github.com/anthropics/claude-code) (optional) -- keeps Claude running until task is done
 - `gh` CLI for GitHub, `linear` CLI for Linear, or Jira MCP adapter
 
 ### Recommended: Wildcard Permissions
 
-Add to your project's `.claude/settings.local.json` to prevent permission prompts:
+Add to your project's `.claude/settings.json` to prevent permission prompts:
 
 ```json
 {
   "permissions": {
     "allow": [
-      "Bash(git:*)",
-      "Bash(gh:*)",
-      "Bash(linear:*)",
-      "Bash(pdm:*)",
-      "Bash(npm:*)",
-      "Bash(ls:*)",
-      "Bash(mkdir:*)",
-      "Bash(cat:*)",
-      "Bash(test:*)",
-      "Bash(rm:*)"
+      "Bash(pdm run *)",
+      "Bash(python *)",
+      "Bash(git add *)",
+      "Bash(git commit *)",
+      "Bash(git push *)",
+      "Bash(git status*)",
+      "Bash(git diff*)",
+      "Bash(git log*)",
+      "Bash(git branch*)",
+      "Bash(git checkout *)",
+      "Bash(git worktree *)",
+      "Bash(gh *)",
+      "Bash(linear *)",
+      "Bash(ls *)",
+      "Bash(mkdir *)",
+      "Bash(cp *)",
+      "Edit(*)",
+      "Write(*)",
+      "Read(*)"
     ]
   }
 }
@@ -89,20 +98,20 @@ work on ENG-123
 Build a user authentication system with JWT tokens and refresh flow
 ```
 
-That's it. Claude reads the input, plans, creates tickets, and implements each one in parallel.
+That's it. Claude reads the input, plans, creates tickets, and implements each one.
 
 ## How It Works
 
 ### autonomous-dev skill
 
-The core orchestrator. Takes any input and runs the full pipeline:
+The core orchestrator. Chains superpowers skills together with ticket tracker integration:
 
 1. **READ** -- reads your doc/issue
 2. **ANALYZE** -- invokes `superpowers:brainstorming` with full content
 3. **PLAN** -- invokes `superpowers:writing-plans` to break into steps
 4. **REVIEW** -- shows you the proposed tickets (only permission gate)
-5. **DISPATCH** -- for each ticket, opens an iTerm tab with its own Claude session + git worktree
-6. **DONE** -- reports PR links
+5. **EXECUTE** -- dispatches subagents via `superpowers:subagent-driven-development` (parallel, same session) or `superpowers:executing-plans` (sequential with checkpoints)
+6. **FINISH** -- uses `superpowers:finishing-a-development-branch` to create PRs
 
 For small tasks (single PR), it skips steps 3-5 and goes directly to implementation.
 
@@ -124,27 +133,23 @@ Adapters map the generic pipeline to specific tools:
 - **Linear** (`adapters/linear/`) -- uses `linear` CLI
 - **Jira** (`adapters/jira/`) -- uses MCP server (Python, 4 tools)
 
-Adding a new adapter (Notion, Slack, etc.) means mapping 4 operations: fetch issue, create sub-issue, create branch, link PR. CLI adapters use Bash commands; MCP adapters expose tools directly to Claude.
+Adding a new adapter (Notion, Slack, etc.) means mapping 4 operations: fetch issue, create sub-issue, create branch, link PR.
 
 ## Architecture
 
 ```
 +------------------+
-|  autonomous-dev  |  <- Your custom skill (the recipe)
+|  autonomous-dev  |  <- Your custom skill (the orchestrator)
 +------------------+
         |
         v
 +------------------+
-|   superpowers    |  <- Plugin skills (the kitchen tools)
+|   superpowers    |  <- Plugin skills (proven, battle-tested)
 |  - brainstorming |
 |  - writing-plans |
+|  - subagent-dev  |
 |  - git worktrees |
 |  - finishing-dev |
-+------------------+
-        |
-        v
-+------------------+
-|   ralph-loop     |  <- Plugin (the chef that doesn't quit)
 +------------------+
         |
         v
@@ -153,20 +158,31 @@ Adding a new adapter (Notion, Slack, etc.) means mapping 4 operations: fetch iss
 +------------------+     +------------------+
 ```
 
-The skills are the recipe. Superpowers are the kitchen tools. Ralph-loop is the chef that doesn't stop until the meal is done.
+autonomous-dev is a lightweight orchestrator that chains superpowers skills together and adds ticket tracker integration. It doesn't reinvent what superpowers already does well.
 
-## Parallel Execution
+## Execution Modes
 
-Each ticket runs in its own iTerm tab with its own git worktree:
+The skill chooses the right execution mode based on task nature:
 
-```
-Tab 1 (orchestrator): monitoring progress
-Tab 2: Claude implementing ticket #1 in worktree/ticket-1
-Tab 3: Claude implementing ticket #2 in worktree/ticket-2
-Tab 4: Claude implementing ticket #3 in worktree/ticket-3
-```
+| Situation | Mode | Superpowers Skill |
+|-----------|------|-------------------|
+| Tasks are independent | Parallel subagents | `subagent-driven-development` |
+| Tasks are sequential | Sequential with checkpoints | `executing-plans` |
+| Single task | Direct implementation | Single-Ticket Mode |
 
-All tabs run in parallel. You watch. PRs appear when done.
+Each task runs in an isolated git worktree via `superpowers:using-git-worktrees`. Subagents get two-stage review (spec compliance + code quality) before moving to the next task.
+
+## Linear CLI Reference
+
+| Task | Command |
+|------|---------|
+| List my issues | `linear issue list --sort priority --no-pager` |
+| View issue | `linear issue view ENG-123 --json --no-pager` |
+| Start issue (creates branch) | `linear issue start ENG-123` |
+| Create sub-ticket | `linear issue create --title "..." --parent ENG-123 --no-pager` |
+| Update issue state | `linear issue update ENG-123 --state "Done"` |
+
+**Gotchas:** `--no-pager` not supported on `update`. Use `--state` not `--status`. Add `issue_sort = "priority"` to `linear.toml`.
 
 ## Adding New Adapters
 
